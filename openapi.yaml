@@ -1,0 +1,1741 @@
+openapi: 3.0.3
+info:
+  title: NexTool API
+  version: 1.0.0
+  description: |
+    Swiss Army Knife API for developers. QR codes, meta scraping, text analysis, hashing, random data, IP geolocation, color conversion, JSON tools.
+
+    **Response envelope**
+
+    All successful JSON responses use:
+    ```json
+    { "success": true, "data": { ... }, "timestamp": "<ISO 8601>" }
+    ```
+
+    All error responses use:
+    ```json
+    { "success": false, "error": { "code": "string", "message": "string" }, "timestamp": "<ISO 8601>" }
+    ```
+
+    **QR codes:** Successful generation may return `application/json` with base64 image data in the envelope, or a raw image body with `Content-Type: image/svg+xml` or `image/bmp` (no JSON wrapper on raw binary responses). Prefer `Accept` header to negotiate.
+  contact:
+    name: NexTool API Support
+  license:
+    name: Proprietary
+    url: https://nextool.io/license
+
+servers:
+  - url: https://api.nextool.io
+    description: Production
+  - url: https://staging-api.nextool.io
+    description: Staging
+
+# Explicit optional security (no auth required); override per-operation if API keys are enforced
+security:
+  - {}
+
+tags:
+  - name: System
+    description: Service information and health
+  - name: QR Code
+    description: Generate QR codes as SVG or BMP
+  - name: Meta Scraper
+    description: Extract Open Graph, Twitter, and meta tags from URLs
+  - name: Text Analytics
+    description: Text statistics, readability, and slug generation
+  - name: Hash & Encode
+    description: Cryptographic hashes, encoding, and JWT inspection
+  - name: Random Data
+    description: UUIDs, passwords, lorem ipsum, colors, and numbers
+  - name: IP Geolocation
+    description: IP-based geolocation for the caller
+  - name: Color
+    description: Color space conversion and WCAG contrast
+  - name: JSON Tools
+    description: Validate, format, diff, and convert JSON
+
+paths:
+  /:
+    get:
+      tags:
+        - System
+      summary: Root info
+      description: Returns API metadata and available capabilities.
+      operationId: getRoot
+      responses:
+        "200":
+          description: API information
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiInfoResponse"
+        "400":
+          description: Invalid request (e.g. unsupported headers or query parameters)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /health:
+    get:
+      tags:
+        - System
+      summary: Health check
+      description: Liveness/readiness probe for load balancers and orchestrators.
+      operationId: getHealth
+      responses:
+        "200":
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /qr/generate:
+    post:
+      tags:
+        - QR Code
+      summary: Generate QR code
+      description: |
+        Creates a QR code from text. Response may be JSON (base64 image inside `data`) or raw `image/svg+xml` / `image/bmp` depending on `Accept` or server defaults.
+      operationId: postQrGenerate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QrGenerateRequest"
+            examples:
+              default:
+                value:
+                  text: "https://example.com"
+                  size: 300
+                  foreground: "#000000"
+                  background: "#ffffff"
+                  format: bmp
+                  ecLevel: M
+      responses:
+        "200":
+          description: QR code generated successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QrGenerateJsonResponse"
+              example:
+                success: true
+                data:
+                  format: bmp
+                  contentType: image/bmp
+                  image: "Qk06..."
+                timestamp: "2026-03-28T12:00:00.000Z"
+            image/svg+xml:
+              schema:
+                type: string
+                format: binary
+            image/bmp:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: Invalid request body or parameters
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /meta/extract:
+    get:
+      tags:
+        - Meta Scraper
+      summary: Extract website metadata
+      description: Fetches the page at the given URL and returns title, description, canonical, favicon, and structured Open Graph / Twitter / meta maps.
+      operationId: getMetaExtract
+      parameters:
+        - name: url
+          in: query
+          required: true
+          description: Absolute HTTP or HTTPS URL to scrape
+          schema:
+            type: string
+            format: uri
+            pattern: "^https?://"
+          example: "https://example.com/page"
+      responses:
+        "200":
+          description: Metadata extracted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MetaExtractResponse"
+        "400":
+          description: Missing or invalid URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /text/analyze:
+    post:
+      tags:
+        - Text Analytics
+      summary: Analyze text
+      description: Computes character/word counts, syllables, reading time, readability scores, and keyword density.
+      operationId: postTextAnalyze
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TextAnalyzeRequest"
+      responses:
+        "200":
+          description: Analysis result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TextAnalyzeResponse"
+        "400":
+          description: Invalid or missing text
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /text/slug:
+    post:
+      tags:
+        - Text Analytics
+      summary: Generate URL slug
+      description: Converts input text into a URL-safe slug (max 500 characters input).
+      operationId: postTextSlug
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TextSlugRequest"
+      responses:
+        "200":
+          description: Slug generated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TextSlugResponse"
+        "400":
+          description: Invalid or missing text
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /crypto/hash:
+    post:
+      tags:
+        - Hash & Encode
+      summary: Compute cryptographic hash
+      description: Returns a hex digest for the given algorithm.
+      operationId: postCryptoHash
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CryptoHashRequest"
+      responses:
+        "200":
+          description: Hash computed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CryptoHashResponse"
+        "400":
+          description: Invalid input or algorithm
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /crypto/encode:
+    post:
+      tags:
+        - Hash & Encode
+      summary: Encode or decode text
+      description: Base64, URL encoding, and their decode variants.
+      operationId: postCryptoEncode
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CryptoEncodeRequest"
+      responses:
+        "200":
+          description: Encode or decode result
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/CryptoEncodeEncodedResponse"
+                  - $ref: "#/components/schemas/CryptoEncodeDecodedResponse"
+        "400":
+          description: Invalid input or method
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /crypto/jwt-decode:
+    post:
+      tags:
+        - Hash & Encode
+      summary: Decode JWT (no signature verification)
+      description: Parses header and payload without validating the signature. Expiry and issued-at are derived when present.
+      operationId: postCryptoJwtDecode
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JwtDecodeRequest"
+      responses:
+        "200":
+          description: JWT decoded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JwtDecodeResponse"
+        "400":
+          description: Invalid token format
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /random/uuid:
+    get:
+      tags:
+        - Random Data
+      summary: Generate UUIDs
+      description: Returns one or more RFC 4122 UUIDs (version implementation-specific).
+      operationId: getRandomUuid
+      parameters:
+        - $ref: "#/components/parameters/CountQuery"
+      responses:
+        "200":
+          description: UUID list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RandomUuidResponse"
+        "400":
+          description: Invalid count or query parameters
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /random/password:
+    get:
+      tags:
+        - Random Data
+      summary: Generate random passwords
+      description: Cryptographically random passwords with configurable charset options.
+      operationId: getRandomPassword
+      parameters:
+        - name: length
+          in: query
+          description: Password length in characters
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 256
+            default: 16
+        - $ref: "#/components/parameters/CountQuery"
+        - name: symbols
+          in: query
+          description: Include symbol characters
+          schema:
+            type: boolean
+            default: true
+        - name: numbers
+          in: query
+          description: Include numeric digits
+          schema:
+            type: boolean
+            default: true
+        - name: uppercase
+          in: query
+          description: Include uppercase letters
+          schema:
+            type: boolean
+            default: true
+      responses:
+        "200":
+          description: Password list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RandomPasswordResponse"
+        "400":
+          description: Invalid parameters (e.g. impossible charset constraints)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /random/lorem:
+    get:
+      tags:
+        - Random Data
+      summary: Generate lorem ipsum
+      description: Returns placeholder Latin-style text by paragraph count.
+      operationId: getRandomLorem
+      parameters:
+        - name: paragraphs
+          in: query
+          description: Number of paragraphs to generate
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 3
+      responses:
+        "200":
+          description: Lorem ipsum text
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RandomLoremResponse"
+        "400":
+          description: Invalid paragraphs parameter
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /random/color:
+    get:
+      tags:
+        - Random Data
+      summary: Generate random colors
+      description: Returns random colors in multiple formats.
+      operationId: getRandomColor
+      parameters:
+        - $ref: "#/components/parameters/CountQuery"
+      responses:
+        "200":
+          description: Color list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RandomColorResponse"
+        "400":
+          description: Invalid count parameter
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /random/number:
+    get:
+      tags:
+        - Random Data
+      summary: Generate random integers
+      description: Uniform random integers in the inclusive range [min, max].
+      operationId: getRandomNumber
+      parameters:
+        - name: min
+          in: query
+          schema:
+            type: integer
+            default: 0
+        - name: max
+          in: query
+          schema:
+            type: integer
+            default: 100
+        - $ref: "#/components/parameters/CountQuery"
+      responses:
+        "200":
+          description: Number list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RandomNumberResponse"
+        "400":
+          description: Invalid range (e.g. min > max)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /ip/lookup:
+    get:
+      tags:
+        - IP Geolocation
+      summary: IP geolocation lookup
+      description: Resolves geolocation and network metadata for the client IP (or forwarded IP when applicable).
+      operationId: getIpLookup
+      responses:
+        "200":
+          description: Geolocation result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IpLookupResponse"
+        "429":
+          description: Rate limited
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /color/convert:
+    post:
+      tags:
+        - Color
+      summary: Convert color formats
+      description: Parses hex, rgb, or hsl input and returns normalized representations plus CMYK, CSS string, and luminance.
+      operationId: postColorConvert
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ColorConvertRequest"
+      responses:
+        "200":
+          description: Converted color values
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ColorConvertResponse"
+        "400":
+          description: Unparseable color string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /color/contrast:
+    post:
+      tags:
+        - Color
+      summary: WCAG contrast ratio
+      description: Computes contrast ratio between two colors and WCAG 2.x AA/AAA pass/fail for normal and large text.
+      operationId: postColorContrast
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ColorContrastRequest"
+      responses:
+        "200":
+          description: Contrast analysis
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ColorContrastResponse"
+        "400":
+          description: Invalid foreground or background color
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /json/validate:
+    post:
+      tags:
+        - JSON Tools
+      summary: Validate JSON string
+      description: Parses a JSON string and reports validity, top-level type, and keys for objects.
+      operationId: postJsonValidate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JsonValidateRequest"
+      responses:
+        "200":
+          description: Validation outcome
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonValidateResponse"
+        "400":
+          description: Malformed request body
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /json/format:
+    post:
+      tags:
+        - JSON Tools
+      summary: Format and minify JSON
+      description: Pretty-prints JSON with configurable indent and returns a minified variant.
+      operationId: postJsonFormat
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JsonFormatRequest"
+      responses:
+        "200":
+          description: Formatted strings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonFormatResponse"
+        "400":
+          description: Invalid JSON
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /json/diff:
+    post:
+      tags:
+        - JSON Tools
+      summary: Diff two JSON documents
+      description: Compares two JSON values (parsed from strings) and returns structural differences.
+      operationId: postJsonDiff
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JsonDiffRequest"
+      responses:
+        "200":
+          description: Diff result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonDiffResponse"
+        "400":
+          description: Invalid JSON in `a` or `b`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /json/to-csv:
+    post:
+      tags:
+        - JSON Tools
+      summary: JSON array to CSV
+      description: Converts a JSON array of uniform objects into CSV with inferred columns.
+      operationId: postJsonToCsv
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JsonToCsvRequest"
+      responses:
+        "200":
+          description: CSV output
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonToCsvResponse"
+        "400":
+          description: Input is not a JSON array or rows are invalid
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+components:
+  parameters:
+    CountQuery:
+      name: count
+      in: query
+      description: Number of items to generate
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 1000
+        default: 1
+
+  schemas:
+    Timestamp:
+      type: string
+      format: date-time
+      description: ISO 8601 timestamp in UTC
+      example: "2026-03-28T12:00:00.000Z"
+
+    ErrorBody:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          description: Machine-readable error code
+          example: VALIDATION_ERROR
+        message:
+          type: string
+          description: Human-readable error message
+          example: "Field 'text' is required"
+
+    ErrorEnvelope:
+      type: object
+      required:
+        - success
+        - error
+        - timestamp
+      properties:
+        success:
+          type: boolean
+          enum: [false]
+        error:
+          $ref: "#/components/schemas/ErrorBody"
+        timestamp:
+          $ref: "#/components/schemas/Timestamp"
+
+    SuccessEnvelope:
+      type: object
+      required:
+        - success
+        - data
+        - timestamp
+      properties:
+        success:
+          type: boolean
+          enum: [true]
+        data: {}
+        timestamp:
+          $ref: "#/components/schemas/Timestamp"
+
+    ApiInfoData:
+      type: object
+      description: Implementation-specific API metadata
+      additionalProperties: true
+      properties:
+        name:
+          type: string
+          example: NexTool API
+        version:
+          type: string
+          example: 1.0.0
+
+    ApiInfoResponse:
+      allOf:
+        - $ref: "#/components/schemas/SuccessEnvelope"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ApiInfoData"
+
+    HealthData:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [ok, healthy, up]
+          description: Implementations may use a single convention
+        uptimeSeconds:
+          type: number
+          format: float
+          nullable: true
+
+    HealthResponse:
+      allOf:
+        - $ref: "#/components/schemas/SuccessEnvelope"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/HealthData"
+
+    QrGenerateRequest:
+      type: object
+      required:
+        - text
+      properties:
+        text:
+          type: string
+          maxLength: 2048
+          description: Payload to encode in the QR code
+        size:
+          type: integer
+          minimum: 50
+          maximum: 2000
+          default: 300
+          description: Output size in pixels (interpretation may vary by format)
+        foreground:
+          type: string
+          pattern: "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{3})$"
+          default: "#000000"
+          description: Foreground (modules) color as hex
+        background:
+          type: string
+          pattern: "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{3})$"
+          default: "#ffffff"
+          description: Background color as hex
+        format:
+          type: string
+          enum: [svg, bmp]
+          default: bmp
+        ecLevel:
+          type: string
+          enum: [L, M, Q, H]
+          default: M
+          description: Error correction level
+
+    QrGenerateData:
+      type: object
+      required:
+        - format
+        - contentType
+        - image
+      properties:
+        format:
+          type: string
+          enum: [svg, bmp]
+        contentType:
+          type: string
+          enum: [image/svg+xml, image/bmp]
+        image:
+          type: string
+          description: Base64-encoded image bytes (no data URL prefix)
+
+    QrGenerateJsonResponse:
+      allOf:
+        - $ref: "#/components/schemas/SuccessEnvelope"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/QrGenerateData"
+
+    MetaExtractPayload:
+      type: object
+      required:
+        - url
+      properties:
+        url:
+          type: string
+          format: uri
+          description: Final URL after redirects (if followed)
+        title:
+          type: string
+          nullable: true
+        description:
+          type: string
+          nullable: true
+        canonical:
+          type: string
+          format: uri
+          nullable: true
+        favicon:
+          type: string
+          format: uri
+          nullable: true
+        "og":
+          type: object
+          additionalProperties: true
+          description: Open Graph properties (keys may include og:title, og:image, etc.)
+        twitter:
+          type: object
+          additionalProperties: true
+          description: Twitter card / meta name="twitter:*" derived map
+        meta:
+          type: object
+          additionalProperties: true
+          description: Other or normalized meta name/property entries
+
+    MetaExtractResponse:
+      allOf:
+        - $ref: "#/components/schemas/SuccessEnvelope"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/MetaExtractPayload"
+
+    TextAnalyzeRequest:
+      type: object
+      required:
+        - text
+      properties:
+        text:
+          type: string
+          description: Full text to analyze
+
+    ReadingTime:
+      type: object
+      required:
+        - minutes
+        - seconds
+      properties:
+        minutes:
+          type: integer
+          minimum: 0
+        seconds:
+          type: integer
+          minimum: 0
+
+    Readability:
+      type: object
+      required:
+        - fleschReadingEase
+        - fleschKincaidGrade
+        - difficulty
+      properties:
+        fleschReadingEase:
+          type: number
+          format: float
+          description: Typically roughly 0–100 (higher = easier)
+        fleschKincaidGrade:
+          type: number
+          format: float
+          description: U.S. grade level estimate
+        difficulty:
+          type: string
+          description: Human-readable difficulty label (implementation-defined)
+
+    KeywordStat:
+      type: object
+      required:
+        - word
+        - count
+        - density
+      properties:
+        word:
+          type: string
+        count:
+          type: integer
+          minimum: 0
+        density:
+          type: number
+          format: float
+          description: Relative frequency (e.g. 0–1 or percentage per implementation)
+
+    TextAnalyzePayload:
+      type: object
+      required:
+        - characters
+        - charactersNoSpaces
+        - words
+        - sentences
+        - paragraphs
+        - syllables
+        - readingTime
+        - readability
+        - keywords
+      properties:
+        characters:
+          type: integer
+          minimum: 0
+        charactersNoSpaces:
+          type: integer
+          minimum: 0
+        words:
+          type: integer
+          minimum: 0
+        sentences:
+          type: integer
+          minimum: 0
+        paragraphs:
+          type: integer
+          minimum: 0
+        syllables:
+          type: integer
+          minimum: 0
+        readingTime:
+          $ref: "#/components/schemas/ReadingTime"
+        readability:
+          $ref: "#/components/schemas/Readability"
+        keywords:
+          type: array
+          items:
+            $ref: "#/components/schemas/KeywordStat"
+
+    TextAnalyzeResponse:
+      allOf:
+        - $ref: "#/components/schemas/SuccessEnvelope"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/TextAnalyzePayload"
+
+    TextSlugRequest:
+      type: object
+      required:
+        - text
+      properties:
+        text:
+          type: string
+          maxLength: 500
+
+    TextSlugPayload:
+      type: object
+      required:
+        - original
+        - slug
+      properties:
+        original:
+          type: string
+        slug:
+          type: string
+
+    TextSlugResponse:
+      allOf:
+        - $ref: "#/components/schemas/SuccessEnvelope"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/TextSlugPayload"
+
+    CryptoHashRequest:
+      type: object
+      required:
+        - text
+      properties:
+        text:
+          type: string
+          description: Input string to hash (encoding is UTF-8 unless documented otherwise)
+        algorithm:
+          type: string
+          enum: [MD5, SHA-1, SHA-256, SHA-512]
+          default: SHA-256
+
+    CryptoHashPayload:
+      type: object
+      required:
+        - algorithm
+        - hash
+        - input_length
+      properties:
+        algorithm:
+          type: string
+        hash:
+          type: string
+          description: Lowercase hexadecimal digest
+        input_length:
+          type: integer
+          minimum: 0
+          description: Length of input in characters or bytes (implementation-defined; document in server)
+
+    CryptoHashResponse:
+      allOf:
+        - $ref: "#/components/schemas/SuccessEnvelope"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/CryptoHashPayload"
+
+    CryptoEncodeRequest:
+      type: object
+      required:
+        - text
+      properties:
+        text:
+          type: string
+        method:
+          type: string
+          enum: [base64, base64_decode, url, url_decode]
+          default: base64
+
+    CryptoEncodeEncodedPayload:
+      type: object
+      required:
+        - method
+        - encoded
+      properties:
+        method:
+          type: string
+        encoded:
+          type: string
+
+    CryptoEncodeDecodedPayload:
+      type: object
+      required:
+        - method
+        - decoded
+      properties:
+        method:
+          type: string
+        decoded:
+          type: string
+
+    CryptoEncodeEncodedResponse:
+      allOf:
+        - $ref: "#/components/schemas/SuccessEnvelope"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/CryptoEncodeEncodedPayload"
+
+    CryptoEncodeDecodedResponse:
+      allOf:
+        - $ref: "#/components/schemas/SuccessEnvelope"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/CryptoEncodeDecodedPayload"
+
+    JwtDecodeRequest:
+      type: object
+      required:
+        - token
+      properties:
+        token:
+          type: string
+          maxLength: 10000
+          description: Raw JWT (three base64url segments)
+
+    JwtDecodePayload:
+      type: object
+      required:
+        - header
+        - payload
+      properties:
+        header:
+          type: object
+          additionalProperties: true
+        payload:
+          type: object
+          additionalProperties: true
+        expired:
+          type: boolean
+          description: True if exp claim exists and is in the past
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Derived from exp when present
+        issuedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Derived from iat when present
+
+    JwtDecodeResponse:
+      allOf:
+        - $ref: "#/components/schemas/SuccessEnvelope"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/JwtDecodePayload"
+
+    RandomUuidPayload:
+      type: object
+      required:
+        - uuids
+      properties:
+        uuids:
+          type: array
+          items:
+            type: string
+            format: uuid
+
+    RandomUuidResponse:
+      allOf:
+        - $ref: "#/components/schemas/SuccessEnvelope"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/RandomUuidPayload"
+
+    RandomPasswordPayload:
+      type: object
+      required:
+        - passwords
+      properties:
+        passwords:
+          type: array
+          items:
+            type: string
+
+    RandomPasswordResponse:
+      allOf:
+        - $ref: "#/components/schemas/SuccessEnvelope"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/RandomPasswordPayload"
+
+    RandomLoremPayload:
+      type: object
+      required:
+        - text
+        - paragraphs
+      properties:
+        text:
+          type: string
+          description: Full lorem ipsum body, paragraphs often separated by blank lines
+        paragraphs:
+          type: integer
+          minimum: 1
+
+    RandomLoremResponse:
+      allOf:
+        - $ref: "#/components/schemas/SuccessEnvelope"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/RandomLoremPayload"
+
+    ColorFormats:
+      type: object
+      required:
+        - hex
+        - rgb
+        - hsl
+      properties:
+        hex:
+          type: string
+          example: "#3b82f6"
+        rgb:
+          type: string
+          description: CSS rgb() string
+          example: "rgb(59, 130, 246)"
+        hsl:
+          type: string
+          description: CSS hsl() string
+          example: "hsl(217, 91%, 60%)"
+
+    RandomColorPayload:
+      type: object
+      required:
+        - colors
+      properties:
+        colors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ColorFormats"
+
+    RandomColorResponse:
+      allOf:
+        - $ref: "#/components/schemas/SuccessEnvelope"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/RandomColorPayload"
+
+    RandomNumberPayload:
+      type: object
+      required:
+        - numbers
+        - min
+        - max
+      properties:
+        numbers:
+          type: array
+          items:
+            type: integer
+        min:
+          type: integer
+        max:
+          type: integer
+
+    RandomNumberResponse:
+      allOf:
+        - $ref: "#/components/schemas/SuccessEnvelope"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/RandomNumberPayload"
+
+    IpLookupPayload:
+      type: object
+      required:
+        - ip
+      properties:
+        ip:
+          type: string
+          description: IPv4 or IPv6 address observed for the request
+        country:
+          type: string
+          nullable: true
+          description: ISO 3166-1 alpha-2
+        countryName:
+          type: string
+          nullable: true
+        region:
+          type: string
+          nullable: true
+        regionCode:
+          type: string
+          nullable: true
+        city:
+          type: string
+          nullable: true
+        postalCode:
+          type: string
+          nullable: true
+        latitude:
+          type: number
+          format: double
+          nullable: true
+        longitude:
+          type: number
+          format: double
+          nullable: true
+        timezone:
+          type: string
+          nullable: true
+        continent:
+          type: string
+          nullable: true
+        asn:
+          type: string
+          nullable: true
+          description: Autonomous System Number
+        asOrganization:
+          type: string
+          nullable: true
+        isEU:
+          type: boolean
+          nullable: true
+        httpProtocol:
+          type: string
+          nullable: true
+          example: HTTP/2
+        tlsVersion:
+          type: string
+          nullable: true
+          example: TLSv1.3
+
+    IpLookupResponse:
+      allOf:
+        - $ref: "#/components/schemas/SuccessEnvelope"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/IpLookupPayload"
+
+    ColorConvertRequest:
+      type: object
+      required:
+        - color
+      properties:
+        color:
+          type: string
+          description: Color in hex (#rgb/#rrggbb), rgb(), or hsl() form
+
+    ColorConvertPayload:
+      type: object
+      required:
+        - input
+        - hex
+        - rgb
+        - hsl
+        - cmyk
+        - css
+        - luminance
+      properties:
+        input:
+          type: string
+        hex:
+          type: string
+        rgb:
+          type: string
+        hsl:
+          type: string
+        cmyk:
+          type: string
+          description: CMYK representation (format implementation-defined)
+        css:
+          type: string
+          description: Canonical CSS color string
+        luminance:
+          type: number
+          format: float
+          description: Relative luminance 0–1 (sRGB)
+
+    ColorConvertResponse:
+      allOf:
+        - $ref: "#/components/schemas/SuccessEnvelope"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ColorConvertPayload"
+
+    ColorContrastRequest:
+      type: object
+      required:
+        - foreground
+        - background
+      properties:
+        foreground:
+          type: string
+          description: Foreground color (hex/rgb/hsl)
+        background:
+          type: string
+          description: Background color (hex/rgb/hsl)
+
+    WcagLevelPass:
+      type: object
+      required:
+        - normal
+        - large
+      properties:
+        normal:
+          type: boolean
+          description: Meets contrast threshold for normal text
+        large:
+          type: boolean
+          description: Meets contrast threshold for large text
+
+    WcagSummary:
+      type: object
+      required:
+        - aa
+        - aaa
+      properties:
+        aa:
+          $ref: "#/components/schemas/WcagLevelPass"
+        aaa:
+          $ref: "#/components/schemas/WcagLevelPass"
+
+    ColorContrastPayload:
+      type: object
+      required:
+        - ratio
+        - ratioString
+        - wcag
+      properties:
+        ratio:
+          type: number
+          format: float
+          description: Contrast ratio (1–21)
+        ratioString:
+          type: string
+          example: "4.5:1"
+        wcag:
+          $ref: "#/components/schemas/WcagSummary"
+
+    ColorContrastResponse:
+      allOf:
+        - $ref: "#/components/schemas/SuccessEnvelope"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/ColorContrastPayload"
+
+    JsonValidateRequest:
+      type: object
+      required:
+        - json
+      properties:
+        json:
+          type: string
+          description: JSON document as a string (may be object, array, or primitive)
+
+    JsonValidatePayloadValid:
+      type: object
+      required:
+        - valid
+      properties:
+        valid:
+          type: boolean
+          enum: [true]
+        type:
+          type: string
+          enum: [object, array, string, number, boolean, "null"]
+          description: Top-level JSON type after parse
+        keys:
+          type: array
+          items:
+            type: string
+          description: Present when top-level value is an object
+
+    JsonValidatePayloadInvalid:
+      type: object
+      required:
+        - valid
+        - error
+      properties:
+        valid:
+          type: boolean
+          enum: [false]
+        error:
+          type: string
+          description: Parse or validation error message
+
+    JsonValidateResponse:
+      allOf:
+        - $ref: "#/components/schemas/SuccessEnvelope"
+        - type: object
+          properties:
+            data:
+              oneOf:
+                - $ref: "#/components/schemas/JsonValidatePayloadValid"
+                - $ref: "#/components/schemas/JsonValidatePayloadInvalid"
+
+    JsonFormatRequest:
+      type: object
+      required:
+        - json
+      properties:
+        json:
+          type: string
+          description: Valid JSON string to format
+        indent:
+          type: integer
+          minimum: 0
+          maximum: 8
+          default: 2
+
+    JsonFormatPayload:
+      type: object
+      required:
+        - formatted
+        - minified
+      properties:
+        formatted:
+          type: string
+        minified:
+          type: string
+
+    JsonFormatResponse:
+      allOf:
+        - $ref: "#/components/schemas/SuccessEnvelope"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/JsonFormatPayload"
+
+    JsonDiffRequest:
+      type: object
+      required:
+        - a
+        - b
+      properties:
+        a:
+          type: string
+          description: First JSON value as string
+        b:
+          type: string
+          description: Second JSON value as string
+
+    JsonChange:
+      type: object
+      description: Single structural change (shape is implementation-defined)
+      additionalProperties: true
+
+    JsonDiffPayload:
+      type: object
+      required:
+        - identical
+        - differences
+        - changes
+      properties:
+        identical:
+          type: boolean
+        differences:
+          type: integer
+          minimum: 0
+          description: Count of distinct change records
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/JsonChange"
+
+    JsonDiffResponse:
+      allOf:
+        - $ref: "#/components/schemas/SuccessEnvelope"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/JsonDiffPayload"
+
+    JsonToCsvRequest:
+      type: object
+      required:
+        - json
+      properties:
+        json:
+          type: string
+          description: JSON array of objects (uniform keys recommended)
+
+    JsonToCsvPayload:
+      type: object
+      required:
+        - csv
+        - rows
+        - columns
+      properties:
+        csv:
+          type: string
+          description: RFC 4180-style CSV with header row
+        rows:
+          type: integer
+          minimum: 0
+          description: Data rows excluding header when present
+        columns:
+          type: array
+          items:
+            type: string
+          description: Column names in order
+
+    JsonToCsvResponse:
+      allOf:
+        - $ref: "#/components/schemas/SuccessEnvelope"
+        - type: object
+          properties:
+            data:
+              $ref: "#/components/schemas/JsonToCsvPayload"
+
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: Optional API key if the deployment requires authentication
+
+# Global security is optional; uncomment when the gateway enforces keys
+# security:
+#   - ApiKeyAuth: []
